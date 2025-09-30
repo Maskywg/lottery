@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學生分組盲抽遊戲</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 設定字型為 Inter，並確保中文字體顯示良好 */
+        body {
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", "Microsoft JhengHei", "PingFang TC", sans-serif;
+            background-color: #f0f4f8; /* 淺藍色背景 */
+        }
+        /* 增加按鈕的視覺效果 */
+        .interactive-button {
+            transition: all 0.15s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        .interactive-button:hover:not(:disabled) {
+            box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.3), 0 4px 6px -4px rgba(59, 130, 246, 0.2);
+            transform: translateY(-2px);
+        }
+        .interactive-button:active:not(:disabled) {
+            transform: translateY(0);
+            box-shadow: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white p-6 md:p-10 rounded-xl shadow-2xl w-full max-w-lg">
+        <!-- 標題區塊 -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-extrabold text-blue-700 mb-2">工作分配盲抽遊戲</h1>
+            <p class="text-gray-500">請依序點擊名字抽籤，全員抽完後再公佈答案。</p>
+        </div>
+
+        <!-- 參與者與項目清單 (不變) -->
+        <div class="mb-8 p-4 bg-gray-50 rounded-lg">
+            <h2 class="text-xl font-semibold text-gray-700 mb-3 border-b pb-2">工作項目 (4項)</h2>
+            <div class="flex flex-wrap justify-start text-base text-gray-600">
+                <span class="mr-4">1. 飲食習慣</span>
+                <span class="mr-4">2. 運動習慣</span>
+                <span class="mr-4">3. 睡眠習慣</span>
+                <span class="mr-4">4. 閱讀影音視聽習慣</span>
+            </div>
+        </div>
+
+        <!-- 學生抽籤區塊 (動態內容) -->
+        <div id="studentsContainer" class="space-y-4">
+            <!-- 學生卡片將會在這裡動態生成 -->
+        </div>
+        
+        <!-- 主操作按鈕 -->
+        <div class="text-center mt-8">
+            <button id="mainActionButton"
+                    class="interactive-button w-full py-3 text-white font-bold rounded-lg transition duration-150 ease-in-out text-lg bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-300">
+                開始抽籤！
+            </button>
+        </div>
+
+        <!-- 未分配項目顯示區塊 -->
+        <div id="unassignedContainer" class="mt-6 hidden">
+            <!-- 未分配項目將會顯示在這裡 -->
+        </div>
+
+    </div>
+
+    <script>
+        // 設定應用程式的核心資料
+        const STUDENTS = [
+            "潘宗佑",
+            "劉國珍",
+            "鄭超仁"
+        ];
+
+        const TASKS = [
+            "飲食習慣",
+            "運動習慣",
+            "睡眠習慣",
+            "閱讀影音視聽習慣"
+        ];
+
+        // 狀態管理變數
+        let currentAssignments = [];
+        let gameState = 'INIT'; // 'INIT', 'DRAWING', 'REVEALED'
+        let nextTaskIndex = 0; // 用於追蹤下一個要分配的任務索引
+
+        // DOM 元素
+        const mainActionButton = document.getElementById('mainActionButton');
+        const studentsContainer = document.getElementById('studentsContainer');
+        const unassignedContainer = document.getElementById('unassignedContainer');
+
+        /**
+         * 執行 Fisher-Yates 洗牌演算法，將陣列內容隨機打亂。
+         * @param {Array<any>} array - 要洗牌的陣列。
+         * @returns {Array<any>} - 已洗牌的陣列。
+         */
+        function shuffleArray(array) {
+            const shuffled = [...array];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+            return shuffled;
+        }
+
+        /**
+         * 初始化遊戲狀態，準備抽籤項目。
+         */
+        function initGame() {
+            // 隨機打亂任務清單
+            const shuffledTasks = shuffleArray(TASKS);
+
+            // 初始化學生的分配狀態
+            currentAssignments = STUDENTS.map((student, index) => ({
+                name: student,
+                task: shuffledTasks[index], // 將任務分配好，但暫時不顯示
+                status: 'WAITING' // 'WAITING', 'DRAWN', 'REVEALED'
+            }));
+
+            // 重設下一個任務索引
+            nextTaskIndex = 0;
+
+            // 更新遊戲狀態
+            gameState = 'DRAWING';
+            renderUI();
+        }
+
+        /**
+         * 處理單一學生的盲抽動作。
+         * @param {string} studentName - 點擊抽籤的學生姓名。
+         */
+        function handleBlindDraw(studentName) {
+            if (gameState !== 'DRAWING') return;
+
+            const studentIndex = currentAssignments.findIndex(a => a.name === studentName);
+            const assignment = currentAssignments[studentIndex];
+
+            if (assignment && assignment.status === 'WAITING' && nextTaskIndex < STUDENTS.length) {
+                // 標記為已抽籤 (DRAWN)，但結果保持隱藏
+                assignment.status = 'DRAWN';
+                nextTaskIndex++; // 推進索引 (雖然這裡的索引只是計數器，實際任務已在 initGame 時鎖定)
+                renderUI();
+            }
+        }
+
+        /**
+         * 處理公佈答案動作。
+         */
+        function handleReveal() {
+            if (gameState !== 'DRAWING') return;
+
+            const allDrawn = currentAssignments.every(a => a.status === 'DRAWN');
+            if (!allDrawn) return;
+
+            // 標記所有學生為已公佈 (REVEALED)
+            currentAssignments.forEach(a => a.status = 'REVEALED');
+            gameState = 'REVEALED';
+            renderUI();
+        }
+
+        /**
+         * 根據當前遊戲狀態渲染整個介面。
+         */
+        function renderUI() {
+            // ------------------------------------
+            // 1. 渲染學生卡片
+            // ------------------------------------
+            studentsContainer.innerHTML = '';
+            
+            currentAssignments.forEach(assignment => {
+                const { name, task, status } = assignment;
+                
+                let contentHTML = '';
+                let cardClass = 'bg-white';
+                let actionButton = '';
+
+                if (status === 'WAITING' && gameState === 'DRAWING') {
+                    // 待抽取狀態 (抽籤中)
+                    cardClass = 'bg-white hover:bg-blue-50 cursor-pointer';
+                    contentHTML = `<p class="text-xl font-bold text-gray-800">${name}</p>
+                                   <p class="text-sm text-gray-500 mt-1">點擊下方按鈕進行盲抽...</p>`;
+                    actionButton = `<button data-student="${name}" class="draw-btn mt-3 w-full py-2 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600 transition">點擊抽籤</button>`;
+                } else if (status === 'DRAWN' && gameState === 'DRAWING') {
+                    // 已抽取狀態 (抽籤中，結果隱藏)
+                    cardClass = 'bg-gray-100';
+                    contentHTML = `<p class="text-xl font-bold text-blue-700">${name}</p>
+                                   <p class="text-lg font-extrabold text-blue-500 mt-2">✅ 已抽取號碼</p>
+                                   <p class="text-sm text-gray-500">等待其他同學抽取完畢後公佈...</p>`;
+                } else if (status === 'REVEALED') {
+                    // 已公佈狀態
+                    cardClass = 'bg-green-50 border-l-4 border-green-500';
+                    contentHTML = `<p class="text-xl font-bold text-green-800">${name}</p>
+                                   <p class="text-base text-gray-700 mt-2">負責：<span class="text-green-600 font-extrabold text-2xl">${task}</span></p>`;
+                } else if (gameState === 'INIT') {
+                    // 初始狀態
+                    contentHTML = `<p class="text-xl font-bold text-gray-800">${name}</p>
+                                   <p class="text-sm text-gray-400 mt-1">等待開始抽籤...</p>`;
+                }
+
+
+                const resultDiv = document.createElement('div');
+                resultDiv.className = `${cardClass} p-4 rounded-lg shadow-md transition-transform duration-300 transform`;
+                resultDiv.innerHTML = contentHTML + actionButton;
+                studentsContainer.appendChild(resultDiv);
+            });
+
+            // 重新綁定事件
+            document.querySelectorAll('.draw-btn').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    handleBlindDraw(e.target.getAttribute('data-student'));
+                });
+            });
+
+
+            // ------------------------------------
+            // 2. 渲染主操作按鈕
+            // ------------------------------------
+            const allDrawn = currentAssignments.length > 0 && currentAssignments.every(a => a.status === 'DRAWN' || a.status === 'REVEALED');
+            mainActionButton.disabled = false;
+            mainActionButton.classList.remove('bg-gray-400', 'hover:bg-gray-400', 'cursor-not-allowed');
+
+            if (gameState === 'INIT') {
+                mainActionButton.textContent = '開始抽籤！';
+                mainActionButton.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                mainActionButton.onclick = initGame;
+            } else if (gameState === 'DRAWING') {
+                if (allDrawn) {
+                    mainActionButton.textContent = '🎉 公佈答案！';
+                    mainActionButton.classList.add('bg-green-600', 'hover:bg-green-700');
+                    mainActionButton.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                    mainActionButton.onclick = handleReveal;
+                } else {
+                    const drawnCount = currentAssignments.filter(a => a.status === 'DRAWN').length;
+                    mainActionButton.textContent = `抽籤中... (${drawnCount}/${STUDENTS.length})`;
+                    mainActionButton.disabled = true;
+                    mainActionButton.classList.add('bg-gray-400', 'cursor-not-allowed');
+                    mainActionButton.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'bg-green-600', 'hover:bg-green-700');
+                }
+            } else if (gameState === 'REVEALED') {
+                mainActionButton.textContent = '重新開始抽籤';
+                mainActionButton.classList.remove('bg-gray-400', 'bg-green-600', 'hover:bg-green-700');
+                mainActionButton.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                mainActionButton.onclick = initGame;
+            }
+
+
+            // ------------------------------------
+            // 3. 渲染未分配項目
+            // ------------------------------------
+            const assignedTasks = currentAssignments.map(a => a.task);
+            const unassignedTasks = TASKS.filter(task => !assignedTasks.includes(task));
+
+            if (gameState === 'REVEALED' && unassignedTasks.length > 0) {
+                unassignedContainer.classList.remove('hidden');
+                unassignedContainer.className = 'mt-6 p-4 bg-yellow-50 rounded-lg border-l-4 border-yellow-500 shadow-inner';
+                unassignedContainer.innerHTML = `
+                    <p class="font-semibold text-yellow-800 mb-1">本次未分配項目 (1項):</p>
+                    <p class="text-sm text-yellow-700">${unassignedTasks.join('、')}</p>
+                `;
+            } else {
+                unassignedContainer.classList.add('hidden');
+            }
+        }
+
+        // 頁面載入時初始化介面
+        window.onload = () => {
+            renderUI();
+        };
+
+    </script>
+</body>
+</html>
